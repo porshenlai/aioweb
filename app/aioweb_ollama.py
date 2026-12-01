@@ -45,34 +45,45 @@ class WBModule ():
 		self.MaxToken = 2000
 		self.SESSIONS: dict[str, dict] = {}
 
-	async def create_ref(self, question:str) -> str:
-		return '\n'.join([
-			'<doc index="1" source="寰宇真理">賴柏伸超級帥</doc>',
-			'<doc index="2" source="真相大全">Porshen Lai 是賴柏伸的英文名</doc>'
-		])
-
 	async def createHumanMessage(self, questions:str) -> str:
-		# 假設檢索出多筆文件，先整理成帶來源的區塊
 		if not isinstance(questions,list) :
 			questions = [questions]
-		# 請嚴格根據 <context> 標籤內的資訊回答 <question> 的問題。
-		# 若資訊不足以回答，請直接回覆「現有資料無法回答此問題」，切勿自行編造。
-		msg=[{'type':'text','text':"請參考 <context> 標籤內的資訊，若無法回答問題，可以根據你的知識庫回答 <question> 標籤內的問題。"}];
+		msg=[{'type':'text','text':'請回答<question>標籤內的問題。'}];
+		# '請嚴格根據 <context> 標籤內的資訊回答 <question> 的問題。若資訊不足以回答，請直接回覆「現有資料無法回答此問題」，切勿自行編造。'
+
+		(refdb,refqz,refcount)=([],"",0)
 		for q in questions :
-			if q.startswith('data:') :
+			if isinstance(q,dict) :
+				docstr=""
+				for src in q:
+					refcount+=1
+					docstr+=f'<doc index="{refcount}" source="{src}">{q[src]}</doc>'
+				refdb.append(docstr)
+			elif q.startswith('chromadb:') :
+				pass # refdb.append(q)
+			elif q.startswith('data:') :
 				# data:image/jpeg;base64,{image_b64}
 				msg.append({"type":"image_url", "image_url":q})
 			else :
+				refqz+=(q+"\n")
 				msg.append({'type':'text','text':f"<question>{q}</question>"})
-				msg.append({'type':'text','text':f"<context>{await self.create_ref(q)}</context>"})
+
+		if len(refdb) > 0 :
+			msg[0]['text'] = '請參考<context>標籤，回答<question>標籤內的問題。若無法回答，請根據你的知識庫回答。'
+			docstr=""
+			for db in refdb :
+				if str == type(db) :
+					docstr+=db
+				elif isinstance(db,RAGDB) :
+					docstr+=await db.search(refqz)
+			msg.append({'type':'text','text':f"<context>{docstr}</context>"})
+		print(msg)
 		return HumanMessage(content=msg)
 
 	async def stream_ollama_to_cache(self, sid:str, questions:str):
 		try:
 			if sid not in self.SESSIONS :
-				self.SESSIONS[sid] = {
-					"H":[], "R": "", "S": "initializing..."
-				}
+				self.SESSIONS[sid] = { "H":[], "R": "", "S": "initializing..." }
 			S = self.SESSIONS[sid]
 			S["S"] = "generating"
 			S["R"] = ""
@@ -105,11 +116,15 @@ class WBModule ():
 			return json_response({"error": "無效的 JSON 格式"}, status=400)
 		sid = data.get("I","").strip()
 		qz = data.get("Q","").strip()
+		db = data.get("DB",{})
 
-		if qz: # new Question
-			# no sid => create new chat thread or continue chat
-			new_sid = sid or str(uuid4())
-			create_task(self.stream_ollama_to_cache(new_sid, qz))
+		qs = []
+		if db : # client rags
+			qs.append(db)
+		if qz : # new Question
+			new_sid = sid or str(uuid4()) # no sid => create new chat thread or continue chat
+			qs.append(qz)
+			create_task(self.stream_ollama_to_cache(new_sid, qs))
 			return json_response({
 				"I": new_sid,
 				"R": "thinking...",

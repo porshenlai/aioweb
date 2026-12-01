@@ -32,7 +32,15 @@
 			event.target.value='-1'
 		});	// addEventListener(change)
 		Ask.addEventListener("click",async (event) => {
-			let RQ = { "Q" : (D.Request = Quest.value) };
+			let RQ = {
+				"Q" : (D.Request = Quest.value),
+				"DB": {
+					"寰宇真理": "今天天氣很好",
+					"真相大全": "Porshen Lai 是賴柏伸的英文名",
+					"聖者日誌": "賴柏伸要來下班了"
+				}
+			};
+
 			if (D.ID) RQ.I = D.ID;
 
 			// sync generating responses
