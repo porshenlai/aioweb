@@ -5,7 +5,7 @@ from asyncio import create_task
 from uuid import uuid4
 
 sys.path.insert(0,os.path.dirname(__file__))
-from ModuleTools import ensure_modules
+from init import ensure_modules
 ensure_modules('aiohttp','langchain_ollama')
 from aiohttp.web import Request, Response, json_response
 from langchain_ollama import ChatOllama

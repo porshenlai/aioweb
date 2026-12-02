@@ -5,10 +5,15 @@ from datetime import datetime
 from importlib import import_module
 from asyncio import get_running_loop
 
+(awd,cwd) = (
+	os.path.realpath(os.path.join(os.path.dirname(__file__),'..')),
+	os.getcwd()
+)
 sys.path.insert(0,os.path.dirname(__file__))
-from ModuleTools import ensure_modules
-
+from init import ensure_modules, set_default
 ensure_modules('aiohttp','aiofiles','aiohttp_cors')
+set_default(os.path.join(awd,'etc'),'default.json')
+
 from aiohttp import web, ClientSession as aSession
 from aiofiles import open as aopen
 from aiohttp_cors import setup, ResourceOptions
@@ -212,13 +217,10 @@ if __name__ == "__main__":
 		apipfx=... docs=... host=... port=...
 	"""
 	try :
-		(awd,cwd) = (
-			os.path.realpath(os.path.join(os.path.dirname(__file__),'..')).replace('\\','/'),
-			os.getcwd().replace('\\','/')
-		)
 		# 預設值
 		args = {
-			'awd':awd, 'cwd':cwd,
+			'awd':awd.replace('\\','/'),
+			'cwd':cwd.replace('\\','/'),
 			'apipfx': "/__API__/",
 			'docs': [cwd, os.path.join(awd, 'docs')],
 			'host': "0.0.0.0",
