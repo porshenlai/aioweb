@@ -211,29 +211,37 @@ if __name__ == "__main__":
 	([ Usage ])
 		apipfx=... docs=... host=... port=...
 	"""
-
 	try :
-		env={
-			"awd":os.path.realpath(os.path.join(os.path.dirname(__file__),'..')).replace('\\','/'),
-			"cwd":os.getcwd().replace('\\','/'),
-		}
+		(awd,cwd) = (
+			os.path.realpath(os.path.join(os.path.dirname(__file__),'..')).replace('\\','/'),
+			os.getcwd().replace('\\','/')
+		)
+		# 預設值
 		args = {
+			'awd':awd, 'cwd':cwd,
 			'apipfx': "/__API__/",
-			'docs': [env['cwd'], os.path.join(env['awd'], 'docs')],
+			'docs': [cwd, os.path.join(awd, 'docs')],
 			'host': "0.0.0.0",
 			'port': 8080
 		}
+		def loadCfg (path) :
+			path = os.path.join(awd, path)
+			if os.path.isfile(path) :
+				with open(path,'r') as cf :
+					args.update(json.loads(cf.read().format(**args)))
+			elif os.path.isdir(path) :
+				args['docs'] = path
+
+		# 載入預設設定檔(etc/default.json) 設定
+		loadCfg('etc/default.json');
+		# 引數處理
 		for a in sys.argv[1:]:
-			parts = a.split('=')
-			if len(parts) == 1:
-				if os.path.isfile(parts[0]):
-					with open(parts[0], "r") as cf :
-						args.update(json.loads(cf.read().format(**env)));
-				elif os.path.isdir(parts[0]):
-					args['docs'] = parts[0]
-			else:
-				args[parts[0]] = '='.join(parts[1:])
-		print(json.dumps(args, indent=4));
+			if a == 'debug' :
+				print(json.dumps(args, indent=4));
+			else :
+				parts = a.split('=')
+				if len(parts) == 1: loadCfg(parts[0])
+				else: args[parts[0]] = '='.join(parts[1:])
 		MyWebService(args).play()
 	except Exception as x :
 		print("Exception: ",x)
