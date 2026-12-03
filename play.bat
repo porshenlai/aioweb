@@ -4,3 +4,4 @@ if not exist python\python.exe (
 	)
 	powershell -Command "expand-Archive -Path python314.zip -DestinationPath python"
 )
+python\python.exe app\aioweb.py
