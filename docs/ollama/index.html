@@ -9,22 +9,40 @@
 	</script>
 	<script src="https://porshenlai.github.io/App/js/tex-mml-chtml.js"></script>
 	<script id='piers' src="https://porshenlai.github.io/App/piers.js"></script>
+	<style>
+		.hide { display:none; }
+	</style>
 </head><body style='padding:1%'>
 <div>
 <div>
-	<textarea rows='3' style='width:100%;font-size:100%;'>Hello, I'm Porshen Lai. Nice to meet you.</textarea>
+	<textarea id='Quest' rows='3' style='width:100%;font-size:100%;'>Hello, I'm Porshen Lai. Nice to meet you.</textarea>
 	<div style='text-align:right'>
+		<span id='BtnRefs' style='float:left'>參考文件</span>
 		<select style='font-size:100%;'><option value='-1'>歷史紀錄</option></select>
-		<button style='font-size:100%;'>&dArr;</button>
+		<button id='BtnQuest' style='font-size:100%;'>&dArr;</button>
 	</div>
+	<textarea id='Refs' class='hide' rows='6' style='width:100%;font-size:100%;background:yellow;'>{
+"寰宇真理": "今天天氣很好",
+"真相大全": "Porshen Lai 是賴柏伸的英文名",
+"聖者日誌": "賴柏伸要來下班了"
+}</textarea>
 	<div id='Response' style='border:1px solid black; padding:8px;'></div>
 </div>
 <script>
-	function initChatUI (Apps, Ask, History, Quest, Reply) {
+	function initChatUI (Apps, Ask, BtnRefs, History, Quest, Refs, Reply) {
 		const D = {
 			API: 'http://localhost:8080/__API__/ollama/request',
 			Request: "", Response: "", History: []
 		};	// Dataset
+		BtnRefs.addEventListener("click",async (event) => {
+			if (Refs.classList.contains('hide')) {
+				Refs.classList.remove('hide');
+				BtnRefs.style.backgroundColor='yellow';
+			} else {
+				Refs.classList.add('hide');
+				BtnRefs.style.backgroundColor='white';
+			}
+		});	// addEventListener(click)
 		History.addEventListener("change",async (event) => {
 			const [req,res] = D.History[event.target.value];
 			Quest.value=req;
@@ -34,11 +52,7 @@
 		Ask.addEventListener("click",async (event) => {
 			let RQ = {
 				"Q" : (D.Request = Quest.value),
-				"DB": {
-					"寰宇真理": "今天天氣很好",
-					"真相大全": "Porshen Lai 是賴柏伸的英文名",
-					"聖者日誌": "賴柏伸要來下班了"
-				}
+				"DB": JSON.parse(Refs.value)
 			};
 
 			if (D.ID) RQ.I = D.ID;
@@ -90,9 +104,11 @@
 	const Root=document.currentScript.parentNode;
 	initChatUI(
 		document.head.querySelector('script#piers').value, // Apps
-		Root.querySelector('button'), // Ask
+		Root.querySelector('#BtnQuest'), // Ask
+		Root.querySelector('#BtnRefs'), // BtnRefs
 		Root.querySelector('select'), // History
-		Root.querySelector('textarea'), // Quest
+		Root.querySelector('#Quest'), // Quest
+		Root.querySelector('#Refs'), // Refs
 		Root.querySelector('#Response') // Reply
 	);
 </script>
