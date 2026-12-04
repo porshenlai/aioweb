@@ -59,6 +59,8 @@ class WBModule ():
 					refcount+=1
 					docstr+=f'<doc index="{refcount}" source="{src}">{q[src]}</doc>'
 				refdb.append(docstr)
+			elif q.startswith('system:') :
+				msg.append(('system',q[7:]))
 			elif q.startswith('chromadb:') :
 				pass # refdb.append(q)
 			elif q.startswith('data:') :
@@ -87,9 +89,10 @@ class WBModule ():
 			S = self.SESSIONS[sid]
 			S["S"] = "generating"
 			S["R"] = ""
+			# TODO: filter out system message
 			S["H"].append(await self.createHumanMessage(questions))
 			async for chunk in self.Worker.astream([
-				('system','response in markdown language')
+				# ('system','response in markdown language')
 			]+S["H"]):
 				if chunk.content:
 					S["R"] += str(chunk.content)
@@ -114,11 +117,14 @@ class WBModule ():
 			data = await request.json()
 		except Exception:
 			return json_response({"error": "無效的 JSON 格式"}, status=400)
+		qs = []
 		sid = data.get("I","").strip()
 		qz = data.get("Q","").strip()
+		hint = data.get("S","").strip()
+		if hint : # TODO add hint as system message
+			# qs.append('system:'+hint)
+			pass
 		db = data.get("DB",{})
-
-		qs = []
 		if db : # client rags
 			qs.append(db)
 		if qz : # new Question
