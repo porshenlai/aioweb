@@ -22,9 +22,9 @@
 		<button id='BtnQuest' style='font-size:100%;'>&dArr;</button>
 	</div>
 	<textarea id='Refs' class='hide' rows='6' style='width:100%;font-size:100%;background:yellow;'>{
-"寰宇真理": "今天天氣很好",
-"真相大全": "Porshen Lai 是賴柏伸的英文名",
-"聖者日誌": "賴柏伸要來下班了"
+"地球大百科": "今天天氣很好",
+"命理大全": "Porshen Lai 是我的英文姓名",
+"心靈雞湯": "五點到了，我要來下班了"
 }</textarea>
 	<div id='Response' style='border:1px solid black; padding:8px;'></div>
 </div>
@@ -52,7 +52,8 @@
 		Ask.addEventListener("click",async (event) => {
 			let RQ = {
 				"Q" : (D.Request = Quest.value),
-				"DB": JSON.parse(Refs.value)
+				"S" : "Markdown.js and math.js are installed. Please generate response in markdown language with equation wrapped by $.",
+				"DB": JSON.parse(Refs.value),
 			};
 
 			if (D.ID) RQ.I = D.ID;
