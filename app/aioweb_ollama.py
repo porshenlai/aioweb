@@ -9,9 +9,9 @@ from init import ensure_modules
 ensure_modules('aiohttp','langchain_ollama')
 from aiohttp.web import Request, Response, json_response
 from langchain_ollama import ChatOllama
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-class RAGDB () :
+class RAGDB:
 	def __init__(self, model:str, db_folder:str, store=None, chunks=None) :
 		self.Folder = db_folder # "mods/chromadb"
 		self.Embeddings = OllamaEmbeddings(model=model) # "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
@@ -33,8 +33,74 @@ class RAGDB () :
 		# 進行檢索
 		return self.Store.similarity_search(query, k=1)
 
+class RefDB :
+	def __init__ (self, jsdb) :
+		self.DB=jsdb
+
+	async def search (self, query, k=4) :
+		return self.DB
+		
+
+class Chat :
+	def __init__(self, sid) :
+		# C.Atts.append(durl)
+		# C.Refs.append(db)
+		# C.Hint.append((True|False, msg))
+
+		self.I = sid;
+		self.R = "" 			# recent response
+		self.S = "initializing" # status
+		self.Hist = []			# chat history
+		self.Atts = []			# attachments
+		self.Refs = []			# references # q.startswith('chromadb:') :
+		self.Hint = [] 			# hints
+								# ('system','response in markdown language')
+		self.MaxToken = 2000
+
+	async def getRequest (self, question:str) -> str :
+		msg = []
+		if self.S != 'prepared' : raise Exception('state',f'state has to be prepared, not {self.S}')
+
+		# Histroy
+		for c,t in self.Hist :
+			msg.append(HumanMessage(content=t) if c else AIMessage(content=t))
+
+		# Attachments
+		for att in self.Atts :
+			msg.append({"type":"image_url", "image_url":att})
+
+		# References
+		dba,dbs,count = {},"",1
+		for db in self.Refs :
+			db = await db.search(question)
+			for k in db : dba[k] = db[k]
+		for k in dba :
+			dbs += f'<doc index="{count}" source="{k}">{dba[k]}</doc>'
+			count += 1
+		if dbs :
+			msg.append(HumanMessage('<context>'+dbs+'</context>'))
+
+		# Question
+		msg.append(HumanMessage('<question>'+question+'</question>'))
+		self.Hist.append((True,question));
+
+		# System Message
+		for hint in self.Hint :
+			msg.append(SystemMessage(content=hint))
+		msg.append(SystemMessage(content='請根據<context>標籤內資訊回答<question>的問題' if dbs else '請回答<question>標籤內的問題'))
+
+		for dbg in msg :
+			print(dbg)
+
+		return msg
+
+	def flushResponse (self) :
+		if self.R : 
+			self.Hist.append((False,self.R))
+		self.S = "done"
+
 class WBModule ():
-	def __init__(self, model:str, base_url:str):
+	def __init__(self, model:str, base_url:str) :
 		self.Worker = ChatOllama(
 			model = model,
 			# validate_model_on_init=True,
@@ -42,71 +108,27 @@ class WBModule ():
 			# num_predict=256,
 			base_url = base_url
 		)
-		self.MaxToken = 2000
-		self.SESSIONS: dict[str, dict] = {}
+		# a dictionary to map session to Chat instance
+		self.Sessions: dict[str,Chat] = {}
 
-	async def createHumanMessage(self, questions:str) -> str:
-		if not isinstance(questions,list) :
-			questions = [questions]
-		msg=[{'type':'text','text':'請回答<question>標籤內的問題。'}];
-		# '請嚴格根據 <context> 標籤內的資訊回答 <question> 的問題。若資訊不足以回答，請直接回覆「現有資料無法回答此問題」，切勿自行編造。'
-
-		(refdb,refqz,refcount)=([],"",0)
-		for q in questions :
-			if isinstance(q,dict) :
-				docstr=""
-				for src in q:
-					refcount+=1
-					docstr+=f'<doc index="{refcount}" source="{src}">{q[src]}</doc>'
-				refdb.append(docstr)
-			elif q.startswith('system:') :
-				msg.append(('system',q[7:]))
-			elif q.startswith('chromadb:') :
-				pass # refdb.append(q)
-			elif q.startswith('data:') :
-				# data:image/jpeg;base64,{image_b64}
-				msg.append({"type":"image_url", "image_url":q})
-			else :
-				refqz+=(q+"\n")
-				msg.append({'type':'text','text':f"<question>{q}</question>"})
-
-		if len(refdb) > 0 :
-			msg[0]['text'] = '請參考<context>標籤，回答<question>標籤內的問題。若無法回答，請根據你的知識庫回答。'
-			docstr=""
-			for db in refdb :
-				if str == type(db) :
-					docstr+=db
-				elif isinstance(db,RAGDB) :
-					docstr+=await db.search(refqz)
-			msg.append({'type':'text','text':f"<context>{docstr}</context>"})
-		print(msg)
-		return HumanMessage(content=msg)
-
-	async def stream_ollama_to_cache(self, sid:str, questions:str):
+	async def stream_ollama_to_cache(self, sid:str, question:str):
 		try:
-			if sid not in self.SESSIONS :
-				self.SESSIONS[sid] = { "H":[], "R": "", "S": "initializing..." }
-			S = self.SESSIONS[sid]
-			S["S"] = "generating"
-			S["R"] = ""
-			# TODO: filter out system message
-			S["H"].append(await self.createHumanMessage(questions))
-			async for chunk in self.Worker.astream([
-				# ('system','response in markdown language')
-			]+S["H"]):
+			S = self.Sessions.get(sid,None)
+			if not S : raise Exception('bug','session not available')
+
+			req = await S.getRequest(question)
+			S.S,S.R = "generating",""
+			async for chunk in self.Worker.astream(req):
 				if chunk.content:
-					S["R"] += str(chunk.content)
+					S.R += str(chunk.content)
 				if chunk.response_metadata:
 					M=chunk.response_metadata;
-					if (M["prompt_eval_count"]+M["eval_count"]) > self.MaxToken :
-						S["H"] = S["H"][2:]
-						print(S["H"])
-			S["S"] = "done"
-			if S["R"] :
-				S["H"].append(AIMessage(content=[{'type':'text','text':S["R"]}]))
+					if (M["prompt_eval_count"]+M["eval_count"]) > S.MaxToken :
+						S.Hist = S.Hist[2:]
+			S.flushResponse()
 		except Exception as e:
-			S["R"] += f"\n[系統錯誤: {str(e)}]"
-			S["S"] = "error"
+			S.R += f"\n[系統錯誤: {str(e)}]"
+			S.S = "error"
 
 	async def postapi_request(self, request: Request) -> Response:
 		"""
@@ -117,35 +139,43 @@ class WBModule ():
 			data = await request.json()
 		except Exception:
 			return json_response({"error": "無效的 JSON 格式"}, status=400)
-		qs = []
+
 		sid = data.get("I","").strip()
 		qz = data.get("Q","").strip()
-		hint = data.get("S","").strip()
-		if hint : # TODO add hint as system message
-			# qs.append('system:'+hint)
-			pass
-		db = data.get("DB",{})
-		if db : # client rags
-			qs.append(db)
-		if qz : # new Question
-			new_sid = sid or str(uuid4()) # no sid => create new chat thread or continue chat
-			qs.append(qz)
-			create_task(self.stream_ollama_to_cache(new_sid, qs))
+
+		if qz : # request new question
+			sid = sid or str(uuid4()) # no sid => create new chat thread or continue chat
+			if sid not in self.Sessions :
+				self.Sessions[sid] = Chat(sid)
+			C = self.Sessions[sid]
+
+			db = data.get("DB",None)
+			if db : C.Refs.append(RefDB(db))
+
+			hint = data.get("S","")
+			if hint :
+				C.Hint = hint if isinstance(hint,list) else [hint.strip()]
+
+			atts = data.get("A","").strip()
+			if atts : C.Atts.append(atts)
+
+			C.S = "prepared"
+			create_task(self.stream_ollama_to_cache(sid,qz))
 			return json_response({
-				"I": new_sid,
+				"I": sid,
 				"R": "thinking...",
 				"S": "generating"
 			})
 
 		if sid: # update Reply
 			# no qz but sid => get current response
-			session_data = self.SESSIONS.get(sid)
+			session_data = self.Sessions.get(sid)
 			if not session_data:
 				return json_response({"error": "Session 不存在"}, status=404)
 			return json_response({
 				"I": sid,
-				"R": session_data["R"],
-				"S": session_data["S"]
+				"R": session_data.R,
+				"S": session_data.S
 			})
 
 		return json_response({"error": "Insufficient Arguments"}, status=400)

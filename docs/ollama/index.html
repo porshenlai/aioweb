@@ -21,11 +21,9 @@
 		<select style='font-size:100%;'><option value='-1'>歷史紀錄</option></select>
 		<button id='BtnQuest' style='font-size:100%;'>&dArr;</button>
 	</div>
-	<textarea id='Refs' class='hide' rows='6' style='width:100%;font-size:100%;background:yellow;'>{
-"地球大百科": "今天天氣很好",
-"命理大全": "Porshen Lai 是我的英文姓名",
-"心靈雞湯": "五點到了，我要來下班了"
-}</textarea>
+	<textarea id='Refs' class='hide' rows='6' style='width:100%;font-size:100%;background:yellow;'></textarea>
+<!--{"地球大百科": "今天天氣很好"}-->
+	<div id='debug'></div>
 	<div id='Response' style='border:1px solid black; padding:8px;'></div>
 </div>
 <script>
@@ -52,9 +50,10 @@
 		Ask.addEventListener("click",async (event) => {
 			let RQ = {
 				"Q" : (D.Request = Quest.value),
-				"S" : "Markdown.js and math.js are installed. Please generate response in markdown language with equation wrapped by $.",
-				"DB": JSON.parse(Refs.value),
+				"S" : "Markdown.js and math.js are installed. Please generate response in markdown language with equation wrapped by $."
 			};
+			if (Refs.value)
+				RQ.DB = JSON.parse(Refs.value)
 
 			if (D.ID) RQ.I = D.ID;
 
@@ -93,7 +92,9 @@
 						History.innerHTML=D.History.reduce((r,v,i)=>{
 							return r+`<option value="${i}">${v[0]}</option>`;
 						},History.querySelector('option').outerHTML);
-						setTimeout(()=>window.MathJax.typeset([Reply]),0);
+
+						setTimeout(()=>window.MathJax.typeset([document.body]),0);
+
 						Ask.disabled = false;
 						clearInterval(timer);
 					}
