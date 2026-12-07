@@ -11,10 +11,18 @@ from aiohttp.web import Request, Response, json_response
 from langchain_ollama import ChatOllama
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-class RAGDB:
-	def __init__(self, model:str, db_folder:str, store=None, chunks=None) :
+class RefDB :
+	def __init__ (self, jsdb) :
+		self.DB=jsdb
+
+	async def search (self, query, k=4) :
+		return self.DB
+		
+class RAGDB(RefDB):
+	def __init__(self, db_folder:str, model:str="embeddinggemma:latest", store=None, chunks=None) :
 		self.Folder = db_folder # "mods/chromadb"
-		self.Embeddings = OllamaEmbeddings(model=model) # "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
+		# "embeddinggemma:latest" or "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
+		self.Embeddings = OllamaEmbeddings(model=model)
 		while True :
 			if store : break
 			if chunks :
@@ -23,23 +31,16 @@ class RAGDB:
 					embedding = self.Embeddings,
 					persist_directory = self.Folder
 				)
-				break
+				continue
 			store = Chroma(
 				persist_directory = self.Folder,
 				embedding_function = self.Embeddings
 			)
+		self.Store = store
 
-	async def search (query, k=1) :
+	async def search (self, query, k=1) :
 		# 進行檢索
 		return self.Store.similarity_search(query, k=1)
-
-class RefDB :
-	def __init__ (self, jsdb) :
-		self.DB=jsdb
-
-	async def search (self, query, k=4) :
-		return self.DB
-		
 
 class Chat :
 	def __init__(self, sid) :
@@ -72,7 +73,7 @@ class Chat :
 		# References
 		dba,dbs,count = {},"",1
 		for db in self.Refs :
-			db = await db.search(question)
+			db = await db.search(question) # TODO add k=? to control the number of references
 			for k in db : dba[k] = db[k]
 		for k in dba :
 			dbs += f'<doc index="{count}" source="{k}">{dba[k]}</doc>'
