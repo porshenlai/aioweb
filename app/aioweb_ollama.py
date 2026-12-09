@@ -36,7 +36,7 @@ class RAGDB (RefDB):
 			embedding_function = self.Embeddings
 		)
 
-	async def train_RSSJson (filename):
+	async def train_RSSJson (self, filename):
 		# 1. Load articles as LangChain Documents
 		docs = []
 		with open(json_filepath, "r", encoding="utf-8") as f:
