@@ -4,12 +4,20 @@ import sys, os
 from asyncio import create_task
 from uuid import uuid4
 
+from datetime import datetime
+import json
+
 sys.path.insert(0,os.path.dirname(__file__))
 from init import ensure_modules
-ensure_modules('aiohttp','langchain_ollama')
+ensure_modules('aiohttp','langchain_ollama','langchain_chroma','langchain_core','langchain_text_splitters')
+
 from aiohttp.web import Request, Response, json_response
-from langchain_ollama import ChatOllama
+from langchain_ollama import ChatOllama, OllamaEmbeddings
+from langchain_chroma import Chroma
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 class RefDB :
 	def __init__ (self, jsdb) :
@@ -17,30 +25,57 @@ class RefDB :
 
 	async def search (self, query, k=4) :
 		return self.DB
-		
-class RAGDB(RefDB):
-	def __init__(self, db_folder:str, model:str="embeddinggemma:latest", store=None, chunks=None) :
+	
+class RAGDB (RefDB):
+	def __init__(self, db_folder:str, model:str="embeddinggemma:latest") :
 		self.Folder = db_folder # "mods/chromadb"
 		# "embeddinggemma:latest" or "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
 		self.Embeddings = OllamaEmbeddings(model=model)
-		while True :
-			if store : break
-			if chunks :
-				store = Chroma.from_documents(
-					documents = chunks,
-					embedding = self.Embeddings,
-					persist_directory = self.Folder
+		self.Store = Chroma(
+			persist_directory = self.Folder,
+			embedding_function = self.Embeddings
+		)
+
+	async def train_RSSJson (filename):
+		# 1. Load articles as LangChain Documents
+		docs = []
+		with open(json_filepath, "r", encoding="utf-8") as f:
+			articles = json.load(f)
+			for article in articles:
+				page_content = (
+					f"Title: {article.get('title', '')}\nSummary:"
+					f" {article.get('summary', '')}"
 				)
-				continue
-			store = Chroma(
-				persist_directory = self.Folder,
-				embedding_function = self.Embeddings
-			)
-		self.Store = store
+				metadata = {
+					"source": article.get("source", "Unknown"),
+					"link": article.get("link", ""),
+					"published": article.get("published", ""),
+				}
+				docs.append(Document(
+					page_content=page_content,
+					metadata=metadata
+				))
+		if len(docs) <= 0 : return
+
+		# Split text into chunks
+		split_docs = RecursiveCharacterTextSplitter(
+			chunk_size=1000, chunk_overlap=150
+		).split_documents( docs )
+
+  		# Create and persist the ChromaDB database
+		self.train_chunks (split_docs, 'daily_finance_news')
+
+	async def train_chunks (self, chunks, name=None) :
+		self.Store = Chroma.from_documents(
+			documents = chunks,
+			embedding = self.Embeddings,
+			collection_name = name or self.Folder,
+			persist_directory = self.Folder
+		)
 
 	async def search (self, query, k=1) :
 		# 進行檢索
-		return self.Store.similarity_search(query, k=1)
+		return self.Store.similarity_search(query, k=1) if self.Store else []
 
 class Chat :
 	def __init__(self, sid) :
@@ -182,10 +217,12 @@ class WBModule ():
 		return json_response({"error": "Insufficient Arguments"}, status=400)
 
 if __name__ == '__main__' :
-	print("[Utility]")
-	# 將文檔切分成較小的區塊 (Chunk)
-	# text_splitter = RecursiveCharacterTextSplitter(chunk_size=100, chunk_overlap=20)
-	# chunks = text_splitter.split_documents(docs)
-	# 建立 Chroma 向量資料庫並儲存文檔向量
-	# rdb = RAGDB("bge-m3", "mods/ragdb", chunks)
-	# rdb.search('question', k=1)
+	query = "Federal Reserve interest rates or inflation"
+	rsspath = "test.json"
+
+	rdb = RAGDB("mods/ragdb")
+	rdb.train_RSSJson(rsspath)
+	for doc in rdb.search(query, k=3) :
+		print(f"Source: {doc.metadata['source']}")
+		print(f"Link:   {doc.metadata['link']}")
+		print(f"Text:   {doc.page_content[:200]}...\n")
