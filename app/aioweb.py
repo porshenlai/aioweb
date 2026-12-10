@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 
-import os, sys, json
+import os, sys, json, asyncio
 from datetime import datetime
 from importlib import import_module
-from asyncio import get_running_loop
 
 (awd,cwd) = (
 	os.path.realpath(os.path.join(os.path.dirname(__file__),'..')),
@@ -145,7 +144,7 @@ class MyWebService :
 
 	async def getapi_stop_server (self, request):
 		print("[System] Stop AIOWeb Server")
-		get_running_loop().call_later(0.1, self.trigger_graceful_exit)
+		asyncio.get_running_loop().call_later(0.1, self.trigger_graceful_exit)
 		return web.Response(text="Server is shutting down...\n")
 
 	async def _send_file (self, full_path) :

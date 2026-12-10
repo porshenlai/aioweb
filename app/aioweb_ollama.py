@@ -1,7 +1,6 @@
 #mod# langchain_ollama
 
-import sys, os
-from asyncio import create_task
+import sys, os, asyncio
 from uuid import uuid4
 
 from datetime import datetime
@@ -27,10 +26,13 @@ class RefDB :
 		return self.DB
 	
 class RAGDB (RefDB):
-	def __init__(self, db_folder:str, model:str="embeddinggemma:latest") :
+	def __init__(self, db_folder:str, model:str="embeddinggemma:latest", base_url:str='http://localhost:11434') :
 		self.Folder = db_folder # "mods/chromadb"
 		# "embeddinggemma:latest" or "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
-		self.Embeddings = OllamaEmbeddings(model=model)
+		self.Embeddings = OllamaEmbeddings(
+			model=model,
+			base_url = base_url
+		)
 		self.Store = Chroma(
 			persist_directory = self.Folder,
 			embedding_function = self.Embeddings
@@ -39,7 +41,7 @@ class RAGDB (RefDB):
 	async def train_RSSJson (self, filename):
 		# 1. Load articles as LangChain Documents
 		docs = []
-		with open(json_filepath, "r", encoding="utf-8") as f:
+		with open(filename, "r", encoding="utf-8") as f:
 			articles = json.load(f)
 			for article in articles:
 				page_content = (
@@ -63,7 +65,7 @@ class RAGDB (RefDB):
 		).split_documents( docs )
 
   		# Create and persist the ChromaDB database
-		self.train_chunks (split_docs, 'daily_finance_news')
+		await self.train_chunks (split_docs, 'daily_finance_news')
 
 	async def train_chunks (self, chunks, name=None) :
 		self.Store = Chroma.from_documents(
@@ -137,6 +139,7 @@ class Chat :
 
 class WBModule ():
 	def __init__(self, model:str, base_url:str) :
+		self.OllamaURL = base_url
 		self.Worker = ChatOllama(
 			model = model,
 			# validate_model_on_init=True,
@@ -196,7 +199,7 @@ class WBModule ():
 			if atts : C.Atts.append(atts)
 
 			C.S = "prepared"
-			create_task(self.stream_ollama_to_cache(sid,qz))
+			asyncio.create_task(self.stream_ollama_to_cache(sid,qz))
 			return json_response({
 				"I": sid,
 				"R": "thinking...",
@@ -216,13 +219,19 @@ class WBModule ():
 
 		return json_response({"error": "Insufficient Arguments"}, status=400)
 
-if __name__ == '__main__' :
+async def test () :
 	query = "Federal Reserve interest rates or inflation"
-	rsspath = "test.json"
+	rsspath = "/home/porshenlai/aioweb/mods/finews.json"
 
-	rdb = RAGDB("mods/ragdb")
-	rdb.train_RSSJson(rsspath)
-	for doc in rdb.search(query, k=3) :
+	rdb = RAGDB(
+		"/home/porshenlai/aioweb/mods/ragdb",
+		base_url="http://140.131.77.179:11434"
+	)
+	await rdb.train_RSSJson(rsspath)
+	for doc in await rdb.search(query, k=3) :
 		print(f"Source: {doc.metadata['source']}")
 		print(f"Link:   {doc.metadata['link']}")
 		print(f"Text:   {doc.page_content[:200]}...\n")
+
+if __name__ == '__main__' :
+	asyncio.run(test());
