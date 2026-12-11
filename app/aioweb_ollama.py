@@ -12,72 +12,9 @@ ensure_modules('aiohttp','langchain_ollama','langchain_chroma','langchain_core',
 
 from aiohttp.web import Request, Response, json_response
 from langchain_ollama import ChatOllama, OllamaEmbeddings
-from langchain_chroma import Chroma
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from langchain_core.documents import Document
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-class RefDB :
-	def __init__ (self, jsdb) :
-		self.DB=jsdb
-
-	async def search (self, query, k=4) :
-		return self.DB
-	
-class RAGDB (RefDB):
-	def __init__(self, db_folder:str, model:str="embeddinggemma:latest", base_url:str='http://localhost:11434') :
-		self.Folder = db_folder # "mods/chromadb"
-		# "embeddinggemma:latest" or "bge-m3" or "nomic-embed-text-v2-moe" or "nomic-embed-text"
-		self.Embeddings = OllamaEmbeddings(
-			model=model,
-			base_url = base_url
-		)
-		self.Store = Chroma(
-			persist_directory = self.Folder,
-			embedding_function = self.Embeddings
-		)
-
-	async def train_RSSJson (self, filename):
-		# 1. Load articles as LangChain Documents
-		docs = []
-		with open(filename, "r", encoding="utf-8") as f:
-			articles = json.load(f)
-			for article in articles:
-				page_content = (
-					f"Title: {article.get('title', '')}\nSummary:"
-					f" {article.get('summary', '')}"
-				)
-				metadata = {
-					"source": article.get("source", "Unknown"),
-					"link": article.get("link", ""),
-					"published": article.get("published", ""),
-				}
-				docs.append(Document(
-					page_content=page_content,
-					metadata=metadata
-				))
-		if len(docs) <= 0 : return
-
-		# Split text into chunks
-		split_docs = RecursiveCharacterTextSplitter(
-			chunk_size=1000, chunk_overlap=150
-		).split_documents( docs )
-
-  		# Create and persist the ChromaDB database
-		await self.train_chunks (split_docs, 'daily_finance_news')
-
-	async def train_chunks (self, chunks, name=None) :
-		self.Store = Chroma.from_documents(
-			documents = chunks,
-			embedding = self.Embeddings,
-			collection_name = name or self.Folder,
-			persist_directory = self.Folder
-		)
-
-	async def search (self, query, k=1) :
-		# 進行檢索
-		return self.Store.similarity_search(query, k=1) if self.Store else []
+from RAG import RDB, ChromaDB 
 
 class Chat :
 	def __init__(self, sid) :
@@ -110,7 +47,7 @@ class Chat :
 		# References
 		dba,dbs,count = {},"",1
 		for db in self.Refs :
-			db = await db.search(question) # TODO add k=? to control the number of references
+			db = db.search(question) # TODO add k=? to control the number of references
 			for k in db : dba[k] = db[k]
 		for k in dba :
 			dbs += f'<doc index="{count}" source="{k}">{dba[k]}</doc>'
@@ -127,9 +64,6 @@ class Chat :
 			msg.append(SystemMessage(content=hint))
 		msg.append(SystemMessage(content='請根據<context>標籤內資訊回答<question>的問題' if dbs else '請回答<question>標籤內的問題'))
 
-		for dbg in msg :
-			print(dbg)
-
 		return msg
 
 	def flushResponse (self) :
@@ -138,20 +72,26 @@ class Chat :
 		self.S = "done"
 
 class WBModule ():
-	def __init__(self, model:str, base_url:str) :
-		self.OllamaURL = base_url
+	def __init__( self,
+		model:str = "gemma3:latest",
+		ollama_url:str = "http://localhost:11434",
+		root:str = os.path.join(os.getcwd(),"mods")
+	) :
+		self.Root = root
+		self.OllamaURL = ollama_url
 		self.Worker = ChatOllama(
 			model = model,
 			# validate_model_on_init=True,
 			# temperature=0.8,
 			# num_predict=256,
-			base_url = base_url
+			base_url = ollama_url
 		)
 		# a dictionary to map session to Chat instance
 		self.Sessions: dict[str,Chat] = {}
 
 	async def stream_ollama_to_cache(self, sid:str, question:str):
-		try:
+		if True :
+		#try:
 			S = self.Sessions.get(sid,None)
 			if not S : raise Exception('bug','session not available')
 
@@ -165,9 +105,9 @@ class WBModule ():
 					if (M["prompt_eval_count"]+M["eval_count"]) > S.MaxToken :
 						S.Hist = S.Hist[2:]
 			S.flushResponse()
-		except Exception as e:
-			S.R += f"\n[系統錯誤: {str(e)}]"
-			S.S = "error"
+		#except Exception as e:
+		#	S.R += f"\n[系統錯誤: {str(e)}]"
+		#	S.S = "error"
 
 	async def postapi_request(self, request: Request) -> Response:
 		"""
@@ -189,7 +129,14 @@ class WBModule ():
 			C = self.Sessions[sid]
 
 			db = data.get("DB",None)
-			if db : C.Refs.append(RefDB(db))
+			if db :
+				if isinstance(db,dict) :
+					C.Refs.append(RefDB(db))
+				elif db.startswith('chromadb:') :
+					C.Refs.append(ChromaDB(
+						os.path.join(self.Root,db[9:]),
+						ollama_url = self.OllamaURL
+					))
 
 			hint = data.get("S","")
 			if hint :
@@ -218,20 +165,3 @@ class WBModule ():
 			})
 
 		return json_response({"error": "Insufficient Arguments"}, status=400)
-
-async def test () :
-	query = "Federal Reserve interest rates or inflation"
-	rsspath = "/home/porshenlai/aioweb/mods/finews.json"
-
-	rdb = RAGDB(
-		"/home/porshenlai/aioweb/mods/ragdb",
-		base_url="http://140.131.77.179:11434"
-	)
-	await rdb.train_RSSJson(rsspath)
-	for doc in await rdb.search(query, k=3) :
-		print(f"Source: {doc.metadata['source']}")
-		print(f"Link:   {doc.metadata['link']}")
-		print(f"Text:   {doc.page_content[:200]}...\n")
-
-if __name__ == '__main__' :
-	asyncio.run(test());

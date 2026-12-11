@@ -53,7 +53,11 @@
 				"S" : "Markdown.js and math.js are installed. Please generate response in markdown language with equation wrapped by $."
 			};
 			if (Refs.value)
-				RQ.DB = JSON.parse(Refs.value)
+				try {
+					RQ.DB = JSON.parse(Refs.value);
+				} catch(x) {
+					RQ.DB = Refs.value;
+				}
 
 			if (D.ID) RQ.I = D.ID;
 
