@@ -77,10 +77,17 @@ class ChromaDB (RDB):
 			persist_directory = self.Folder
 		)
 
-	def search (self, query, k=3) :
+	def search (self, query, k=0) :
 		docs = {}
-		for a in self.DB.similarity_search(query, k=k) :
-			k=a.metadata['source']+':'+a.metadata['link']
+		if k > 0 :
+			aa = self.DB.similarity_search(query, k=k)
+		else :
+			aa = []
+			for a,s in self.DB.similarity_search_with_score(query, k=10) :
+				print("Score is ",s)
+				aa.append(a)
+		for a in aa :
+			k=a.metadata['source']+'_'+a.metadata['link']
 			docs[k] = a.page_content
 		return docs
 
@@ -94,4 +101,4 @@ if __name__ == '__main__' :
 		DB.addRSS(a)
 
 	query = "Federal Reserve interest rates or inflation"
-	print(DB.search(query, k=3))
+	print(DB.search(query, k=0))
