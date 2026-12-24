@@ -2,6 +2,7 @@
 venv/
 mods/
 WKStorage/
+etc/default.json
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
